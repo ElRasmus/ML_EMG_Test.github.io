@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MyoTurtle · Detección en tiempo real</title>
+<style>
+  :root{
+    --arena:#f6efe3; --tarjeta:#fffdf8; --borde:#e6dccb; --texto:#23424a; --suave:#6b8187;
+    --turquesa:#1aa6a6; --turquesa-osc:#0e7c82; --coral:#f28e86; --lavanda:#b9a6e6;
+    --verde:#2fbf71; --verde-osc:#1c8f52; --celeste:#bfe6f7; --celeste-osc:#0b4a63; --gris:#dfe4e6;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:var(--arena); color:var(--texto);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
+  }
+  .contenedor{max-width:1100px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+  header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+  h1{font-size:clamp(1.15rem,3.6vw,1.6rem);margin:0;letter-spacing:.2px}
+  h1 small{display:block;font-size:.72em;font-weight:500;color:var(--suave);margin-top:2px}
+  .acciones{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .chip{font-size:.82rem;padding:6px 12px;border-radius:999px;background:var(--gris);color:var(--texto);font-weight:600}
+  .chip.ok{background:#d7f3e3;color:var(--verde-osc)}
+  .chip.sim{background:#e8def9;color:#5b3fa8}
+  button{
+    font:inherit;font-weight:700;border:0;border-radius:12px;padding:11px 18px;cursor:pointer;
+    background:var(--turquesa);color:#fff;transition:transform .08s,background .15s;
+  }
+  button:active{transform:scale(.97)}
+  button:hover{background:var(--turquesa-osc)}
+  button.sec{background:transparent;color:var(--turquesa-osc);border:2px solid var(--turquesa);padding:9px 16px}
+  button.sec:hover{background:#e3f6f5}
+  button:disabled{opacity:.5;cursor:default}
+
+  /* ---------- Recuadro de estado ---------- */
+  #estado{
+    border-radius:22px;padding:clamp(18px,5vw,34px) 16px;text-align:center;
+    background:var(--gris);color:#5a6a70;transition:background .25s,color .25s,box-shadow .25s;
+    box-shadow:0 2px 0 rgba(0,0,0,.04);
+  }
+  #estado .texto{font-size:clamp(2rem,9vw,4.4rem);font-weight:800;letter-spacing:1.5px;line-height:1.05}
+  #estado .sub{margin-top:8px;font-size:clamp(.85rem,2.6vw,1.05rem);opacity:.85}
+  #estado.contraccion{background:var(--verde);color:#fff;box-shadow:0 0 0 6px rgba(47,191,113,.25)}
+  #estado.reposo{background:var(--celeste);color:var(--celeste-osc)}
+
+  .tarjeta{background:var(--tarjeta);border:1px solid var(--borde);border-radius:18px;padding:14px}
+  .tarjeta h2{font-size:.95rem;margin:0 0 8px;color:var(--suave);font-weight:700;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
+  .leyenda{display:flex;gap:14px;font-size:.8rem;font-weight:600;color:var(--texto)}
+  .leyenda i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-right:5px}
+  .leyenda i.banda{height:10px;background:rgba(47,191,113,.3);border-radius:2px}
+  #lienzo{width:100%;height:clamp(220px,38vh,380px);display:block;border-radius:10px;background:#fff}
+
+  .metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+  .metrica{background:var(--tarjeta);border:1px solid var(--borde);border-radius:14px;padding:10px 12px}
+  .metrica .n{font-size:1.45rem;font-weight:800;font-variant-numeric:tabular-nums}
+  .metrica .l{font-size:.75rem;color:var(--suave);font-weight:600}
+  #msg{min-height:1.3em;font-size:.85rem;color:#a2493f;text-align:center}
+  footer{font-size:.78rem;color:var(--suave);text-align:center;line-height:1.5}
+  footer a{color:var(--turquesa-osc);cursor:pointer;text-decoration:underline}
+</style>
+</head>
+<body>
+<div class="contenedor">
+  <header>
+    <h1>MyoTurtle<small>Detección de contracción en tiempo real · Random Forest</small></h1>
+    <div class="acciones">
+      <span id="chip" class="chip">Sin conexión</span>
+      <button id="btnConectar">Conectar</button>
+      <button id="btnDesconectar" class="sec" style="display:none">Desconectar</button>
+    </div>
+  </header>
+
+  <div id="estado">
+    <div class="texto" id="estadoTexto">SIN CONEXIÓN</div>
+    <div class="sub" id="estadoSub">Pulsa «Conectar» y elige MyoTurtle</div>
+  </div>
+
+  <div class="tarjeta">
+    <h2>
+      <span>EMG de antebrazo (envolvente lineal) · últimos 10 s</span>
+      <span class="leyenda">
+        <span><i style="background:var(--turquesa-osc)"></i>Envolvente</span>
+        <span><i class="banda"></i>Contracción detectada</span>
+      </span>
+    </h2>
+    <canvas id="lienzo"></canvas>
+  </div>
+
+  <div class="metricas">
+    <div class="metrica"><div class="n" id="mEnv">0.000</div><div class="l">Envolvente (V)</div></div>
+    <div class="metrica"><div class="n" id="mCont">0</div><div class="l">Contracciones detectadas</div></div>
+    <div class="metrica"><div class="n" id="mHz">0</div><div class="l">Paquetes por segundo</div></div>
+  </div>
+
+  <div id="msg"></div>
+  <footer>
+    Modelo: Random Forest entrenado con la envolvente del EMG · ventana de 250 ms · 4 características (media, RMS, desviación estándar, máximo).<br>
+    Requiere Bluefy (iPhone/iPad) o Chrome/Edge con Bluetooth. <a id="verTodos">¿No aparece MyoTurtle? Ver todos los dispositivos</a> ·
+    <a id="btnSim">Ensayo sin ESP32 (simulación)</a>
+  </footer>
+</div>
+
+<script>
+// ===================== CONFIGURACIÓN (igual que en el firmware) =====================
+const NOMBRE_BLE   = 'MyoTurtle';
+const SERVICE_UUID = '7a1c0001-5e3d-4b8a-9c1f-6d2e8b3a4f10';
+const CHAR_UUID    = '7a1c0002-5e3d-4b8a-9c1f-6d2e8b3a4f10';
+const VENTANA_S    = 10;      // segundos visibles en la gráfica
+// ====================================================================================
+
+const $ = id => document.getElementById(id);
+const lienzo = $('lienzo'), ctx = lienzo.getContext('2d');
+
+let dispositivo = null, caracteristica = null, simTimer = null, simulando = false;
+let datos = [];                       // {t, env, estado}
+let contraccionesDetectadas = 0, ultimoEstado = 0, paquetesSeg = 0, yMax = 0.5, wakeLock = null;
+
+// ---------- Interfaz ----------
+function mostrarEstado(modo){        // 'off' | 'conectando' | 'reposo' | 'contraccion'
+  const e = $('estado');
+  e.className = (modo === 'reposo' || modo === 'contraccion') ? modo : '';
+  if (modo === 'contraccion'){ $('estadoTexto').textContent = 'CONTRACCIÓN'; $('estadoSub').textContent = 'Músculo activo'; }
+  else if (modo === 'reposo'){ $('estadoTexto').textContent = 'REPOSO'; $('estadoSub').textContent = 'Músculo relajado'; }
+  else if (modo === 'conectando'){ $('estadoTexto').textContent = 'CONECTANDO…'; $('estadoSub').textContent = 'Espera un momento'; }
+  else { $('estadoTexto').textContent = 'SIN CONEXIÓN'; $('estadoSub').textContent = 'Pulsa «Conectar» y elige MyoTurtle'; }
+}
+function mensaje(t){ $('msg').textContent = t || ''; }
+function ui(conectado, etiqueta, clase){
+  $('chip').textContent = etiqueta; $('chip').className = 'chip' + (clase ? ' ' + clase : '');
+  $('btnConectar').style.display = conectado ? 'none' : '';
+  $('btnDesconectar').style.display = conectado ? '' : 'none';
+}
+
+// ---------- Recepción de datos ----------
+function procesarPaquete(env, estado){
+  const t = performance.now();
+  datos.push({t, env, estado});
+  const limite = t - (VENTANA_S + 2) * 1000;
+  while (datos.length && datos[0].t < limite) datos.shift();
+  if (estado === 1 && ultimoEstado === 0) contraccionesDetectadas++;
+  ultimoEstado = estado;
+  paquetesSeg++;
+  mostrarEstado(estado ? 'contraccion' : 'reposo');
+  $('mEnv').textContent = env.toFixed(3);
+  $('mCont').textContent = contraccionesDetectadas;
+}
+function alRecibir(ev){
+  const dv = ev.target.value;
+  if (dv.byteLength < 4) return;
+  // Paquete de 4 bytes (little-endian): env_mV u16 | estado u8 | crudo u8
+  procesarPaquete(dv.getUint16(0, true) / 1000, dv.getUint8(2));
+}
+setInterval(() => { $('mHz').textContent = paquetesSeg; paquetesSeg = 0; }, 1000);
+
+// ---------- Bluetooth ----------
+async function pedirWakeLock(){ try{ if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); }catch(e){} }
+
+async function abrirServicio(){
+  const servidor = await dispositivo.gatt.connect();
+  const servicio = await servidor.getPrimaryService(SERVICE_UUID);
+  caracteristica = await servicio.getCharacteristic(CHAR_UUID);
+  caracteristica.addEventListener('characteristicvaluechanged', alRecibir);
+  await caracteristica.startNotifications();
+  datos = []; contraccionesDetectadas = 0; ultimoEstado = 0;
+  ui(true, 'Conectado · ' + (dispositivo.name || NOMBRE_BLE), 'ok');
+  mostrarEstado('reposo'); mensaje('');
+  pedirWakeLock();
+}
+
+async function conectar(todos){
+  if (!navigator.bluetooth){
+    mensaje('Este navegador no tiene Web Bluetooth. Abre la página en Bluefy (iPhone/iPad) o Chrome.'); return;
+  }
+  detenerSimulacion();
+  mensaje(''); mostrarEstado('conectando'); $('btnConectar').disabled = true;
+  try{
+    // Si ya conocemos el dispositivo (se desconectó), intenta reconectar sin abrir el selector
+    if (dispositivo && !todos){
+      try{ await abrirServicio(); $('btnConectar').disabled = false; return; }catch(e){ /* cae al selector */ }
+    }
+    const opciones = todos
+      ? { acceptAllDevices: true, optionalServices: [SERVICE_UUID] }
+      : { filters: [{ namePrefix: NOMBRE_BLE }], optionalServices: [SERVICE_UUID] };
+    dispositivo = await navigator.bluetooth.requestDevice(opciones);
+    dispositivo.addEventListener('gattserverdisconnected', alDesconectar);
+    await abrirServicio();
+  }catch(e){
+    mostrarEstado('off'); ui(false, 'Sin conexión');
+    if (e && e.name === 'NotFoundError') mensaje('No se eligió ningún dispositivo. Verifica que el ESP32 esté encendido.');
+    else mensaje('No se pudo conectar: ' + (e && e.message ? e.message : e));
+  }
+  $('btnConectar').disabled = false;
+}
+function alDesconectar(){
+  caracteristica = null;
+  mostrarEstado('off'); ui(false, 'Sin conexión');
+  $('btnConectar').textContent = 'Reconectar';
+  mensaje('Se perdió la conexión con MyoTurtle.');
+  try{ if (wakeLock) wakeLock.release(); }catch(e){}
+}
+$('btnConectar').addEventListener('click', () => conectar(false));
+$('verTodos').addEventListener('click', () => { dispositivo = null; conectar(true); });
+$('btnDesconectar').addEventListener('click', () => {
+  if (simulando){ detenerSimulacion(); return; }
+  if (dispositivo && dispositivo.gatt.connected) dispositivo.gatt.disconnect();
+});
+
+// ---------- Simulación (solo para ensayar la página sin el ESP32; NO usa el modelo) ----------
+function iniciarSimulacion(){
+  if (simulando) return;
+  simulando = true; datos = []; contraccionesDetectadas = 0; ultimoEstado = 0; mensaje('');
+  ui(true, 'SIMULACIÓN · no es el modelo', 'sim');
+  const t0 = performance.now();
+  simTimer = setInterval(() => {
+    const s = (performance.now() - t0) / 1000;
+    const activo = (s % 8) >= 4;                                  // 4 s reposo, 4 s contracción
+    const base = activo ? 0.9 + 0.35 * Math.sin(s * 3) : 0.08;
+    const env = Math.max(0, base + (Math.random() - .5) * (activo ? .12 : .02));
+    procesarPaquete(env, activo ? 1 : 0);
+  }, 20);
+}
+function detenerSimulacion(){
+  if (!simulando) return;
+  clearInterval(simTimer); simulando = false;
+  mostrarEstado('off'); ui(false, 'Sin conexión');
+}
+$('btnSim').addEventListener('click', iniciarSimulacion);
+
+// ---------- Gráfica ----------
+function ajustarLienzo(){
+  const r = lienzo.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  lienzo.width = Math.round(r.width * d); lienzo.height = Math.round(r.height * d);
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+}
+new ResizeObserver(ajustarLienzo).observe(lienzo);
+
+function dibujar(){
+  const W = lienzo.clientWidth, H = lienzo.clientHeight;
+  const m = {l:46, r:10, t:10, b:24};
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const ahora = performance.now(), t0 = ahora - VENTANA_S * 1000;
+  ctx.clearRect(0, 0, W, H);
+
+  // Escala vertical con suavizado
+  let pico = 0.4;
+  for (const p of datos){ if (p.t >= t0 && p.env > pico) pico = p.env; }
+  yMax += (pico * 1.15 - yMax) * 0.08;
+  const X = t => m.l + (t - t0) / (VENTANA_S * 1000) * pw;
+  const Y = v => m.t + ph - Math.min(v / yMax, 1) * ph;
+
+  // Cuadrícula
+  ctx.font = '11px system-ui,sans-serif'; ctx.fillStyle = '#6b8187'; ctx.strokeStyle = '#e8edee'; ctx.lineWidth = 1;
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let i = 0; i <= 4; i++){
+    const v = yMax * i / 4, y = Y(v);
+    ctx.beginPath(); ctx.moveTo(m.l, y); ctx.lineTo(W - m.r, y); ctx.stroke();
+    ctx.fillText(v.toFixed(2) + ' V', m.l - 6, y);
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let s = 0; s <= VENTANA_S; s += 2){
+    const x = m.l + (s / VENTANA_S) * pw;
+    ctx.fillText(s === VENTANA_S ? 'ahora' : '-' + (VENTANA_S - s) + ' s', x, H - m.b + 6);
+  }
+
+  // Bandas verdes donde el modelo detectó contracción
+  ctx.fillStyle = 'rgba(47,191,113,.28)';
+  let ini = null, prev = null;
+  for (const p of datos){
+    if (p.t < t0 - 200) continue;
+    if (p.estado === 1 && ini === null) ini = p.t;
+    if (p.estado !== 1 && ini !== null){ ctx.fillRect(X(Math.max(ini, t0)), m.t, X(p.t) - X(Math.max(ini, t0)), ph); ini = null; }
+    prev = p;
+  }
+  if (ini !== null && prev) ctx.fillRect(X(Math.max(ini, t0)), m.t, X(prev.t) - X(Math.max(ini, t0)), ph);
+
+  // Línea de la envolvente
+  function linea(clave, color, grosor){
+    ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = grosor; ctx.lineJoin = 'round';
+    let primero = true;
+    for (const p of datos){
+      if (p.t < t0 - 100) continue;
+      const x = X(p.t), y = Y(p[clave]);
+      if (primero){ ctx.moveTo(x, y); primero = false; } else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  ctx.save(); ctx.beginPath(); ctx.rect(m.l, m.t - 2, pw, ph + 4); ctx.clip();
+  linea('env', '#0e7c82', 2.6);
+  ctx.restore();
+  requestAnimationFrame(dibujar);
+}
+ajustarLienzo(); requestAnimationFrame(dibujar);
+
+if (!navigator.bluetooth) mensaje('Este navegador no tiene Web Bluetooth. Abre la página en Bluefy (iPhone/iPad) o Chrome.');
+</script>
+</body>
+</html>
